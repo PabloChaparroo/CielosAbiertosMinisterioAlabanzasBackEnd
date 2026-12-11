@@ -44,8 +44,10 @@ export class SongsService {
       .orderBy("song.fechaHoraAlta", "DESC")
       // desempate: con la misma fecha de alta (ej. importadas juntas) el orden cambiaba entre
       // pedidos y, al traer de a 100, una canción podía repetirse o quedar afuera
-      .addOrderBy("song.id", "ASC")
-      .addOrderBy("links.order", "ASC");
+      .addOrderBy("song.id", "ASC");
+    // los links NO se ordenan en la consulta: ordenar por una columna de una relación con varias
+    // filas (links) rompía la paginación — cada link contaba como una fila, el total salía mal y,
+    // con canciones de varios links, quedaban canciones afuera. Se ordenan abajo, ya traídas.
 
     if (query.search) {
       qb.andWhere("(song.title ILIKE :search OR song.artist ILIKE :search)", {
@@ -57,6 +59,8 @@ export class SongsService {
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
+
+    for (const song of data) song.links?.sort((a, b) => a.order - b.order);
 
     return { data: await this.withEsProxima(data), total, page: query.page, limit: query.limit };
   }
