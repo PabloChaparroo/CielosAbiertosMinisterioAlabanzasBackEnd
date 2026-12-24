@@ -4,6 +4,24 @@ Orden cronológico inverso. Cada entrada documenta motivo de negocio, alcance ac
 
 ---
 
+## 2026-12-23 — CI del backend con Postgres real: migraciones y pruebas con base de datos (backend)
+
+**Motivo:** el error de producción en que la app mostraba 95 canciones de 108 (la consulta paginada de `GET /canciones` ordenaba también por `links.order`: cada link contaba como una fila y el total y las tandas salían mal) pasó el CI porque ninguna prueba usaba una base real. Es el caso que la decisión de agosto (entrada "CI", Opción A: sin Postgres) dejaba abierto: "queda como mejora futura si alguna vez algo roto llega a producción sin detectarse". Esta entrada la reemplaza.
+
+**Cambios:**
+- `.github/workflows/ci.yml`: el job (que mantiene su nombre, `tsc + lint + build`, porque `main` lo exige por nombre) levanta un servicio `postgres:16-alpine` vacío, corre `typeorm migration:run` sobre él (lo mismo que hace el Build Command de Render) y después `npm run test:integration`.
+- Pruebas con base real: `*.int.spec.ts` al lado del archivo que prueban, con su propia config (`vitest.integration.config.ts`, con `unplugin-swc` para que los decoradores emitan metadata) y el script `npm run test:integration`. `npm test` (unitarias) las excluye y sigue sin base de datos.
+- Las pruebas solo corren con `RUN_DB_TESTS=1` (lo pone el script y el CI). Crean sus filas con un prefijo y las borran al terminar. Ayudante: `src/test/integration-db.ts`.
+- Pruebas nuevas: `songs.service.int.spec.ts` (230 canciones con la misma fecha de alta, 60 con 6 links creados en desorden: el total es el de canciones, las tandas de 100 las traen todas sin repetir y los links vuelven ordenados) y `roles-permisos.int.spec.ts` (permisos que dejan las migraciones: Músico ve canciones, listas y estadísticas pero no Equipo ni Roles).
+
+**Verificado:** en un Postgres 16 local vacío, las migraciones corren completas y las 4 pruebas pasan. **La prueba de canciones falla con el error viejo** (puesto de nuevo el orden por `links.order`: trae 50 de 230 canciones), así que sí lo habría atrapado. `tsc`, lint y las 110 pruebas unitarias siguen pasando.
+
+**Para correrlas a mano:** con un Postgres descartable (nunca el de producción), `DB_*` apuntando a él, `npm run build && npx typeorm migration:run -d dist/config/data-source.js && npm run test:integration`.
+
+**Lo que no cubre:** una migración que rompe por los datos que ya existen en producción (un `NOT NULL` sin default sobre filas viejas) — con base vacía no se ve. Tampoco verifica que las entidades y las migraciones coincidan (`typeorm schema:log`): hoy hay diferencias de nombre en las claves foráneas, y esa verificación fallaría desde el primer día. El script `test:e2e` apunta a un `vitest.e2e.config.ts` que no existe.
+
+---
+
 ## 2026-10-28 — Reproductor completo en celular: más compacto y "Repetir tramo" visible (frontend)
 
 **Pedido de Pablo:** el panel de "Repetir tramo" se veía mal abajo; el reproductor de abajo se veía muy cuadrado y muy grande; y el botón "Reproducir" ocupaba una fila entera.

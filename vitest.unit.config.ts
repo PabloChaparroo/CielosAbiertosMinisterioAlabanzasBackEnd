@@ -8,6 +8,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["src/**/*.spec.ts"],
+    // las que usan la base de datos real van aparte: npm run test:integration
+    exclude: ["src/**/*.int.spec.ts", "node_modules/**"],
     environment: "node",
   },
 });

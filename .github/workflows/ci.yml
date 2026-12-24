@@ -1,7 +1,8 @@
 # Verificación, no deploy: Render ya despliega solo en cada push a main.
-# Este workflow frena un cambio roto (tipos, lint, tests o build) visible en el PR antes de mergear.
+# Este workflow frena un cambio roto (tipos, lint, tests, build o migraciones) visible en el PR antes de mergear.
 # El nombre del job ("tsc + lint + build") no se cambia: la protección de main exige ese check por nombre.
-# No levanta Postgres ni corre migraciones (Opción A) — ver docs/estado-actual.md, entrada del CI.
+# Levanta un Postgres vacío, corre las migraciones (lo mismo que el build de Render) y las pruebas que
+# necesitan base real (*.int.spec.ts) — ver docs/estado-actual.md, entrada del CI con Postgres.
 name: CI
 
 on:
@@ -24,6 +25,28 @@ jobs:
     name: tsc + lint + build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Postgres descartable de este job: arranca vacío en cada corrida
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cielos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: cielos_test
+      DB_SSL: "false"
     steps:
       - uses: actions/checkout@v5
 
@@ -46,3 +69,11 @@ jobs:
 
       - name: Build (swc)
         run: npm run build
+
+      # Como el Build Command de Render: todas las migraciones, en orden, sobre una base vacía.
+      # Una migración rota (SQL mal escrito o en mal orden) frena el PR en vez de tirar el deploy.
+      - name: Migraciones (migration:run, base vacía)
+        run: npx typeorm migration:run -d dist/config/data-source.js
+
+      - name: Tests con base de datos (vitest)
+        run: npm run test:integration
